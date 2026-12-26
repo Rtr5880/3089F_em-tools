@@ -1,4 +1,9 @@
+import java.util.Locale;
+
+/** An immutable complex number. Phases are always in radians. */
 public class Phasor {
+    public static final Phasor ZERO = new Phasor(0, 0);
+
     private final double real;
     private final double imag;
 
@@ -7,71 +12,48 @@ public class Phasor {
         this.imag = imag;
     }
 
-    // Basic arithmetic operations
+    public static Phasor fromMagnitudePhase(double magnitude, double phaseRad) {
+        return new Phasor(magnitude * Math.cos(phaseRad), magnitude * Math.sin(phaseRad));
+    }
+
     public Phasor add(Phasor other) {
-        return new Phasor(this.real + other.real, this.imag + other.imag);
+        return new Phasor(real + other.real, imag + other.imag);
     }
 
     public Phasor minus(Phasor other) {
-        return new Phasor(this.real - other.real, this.imag - other.imag);
+        return new Phasor(real - other.real, imag - other.imag);
+    }
+
+    public Phasor scale(double factor) {
+        return new Phasor(real * factor, imag * factor);
     }
 
     public Phasor multiply(Phasor other) {
-        return new Phasor(
-            this.real * other.real - this.imag * other.imag,
-            this.real * other.imag + this.imag * other.real
-        );
+        return new Phasor(real * other.real - imag * other.imag, real * other.imag + imag * other.real);
     }
 
     public Phasor divide(Phasor other) {
         double denominator = other.real * other.real + other.imag * other.imag;
         return new Phasor(
-            (this.real * other.real + this.imag * other.imag) / denominator,
-            (this.imag * other.real - this.real * other.imag) / denominator
+            (real * other.real + imag * other.imag) / denominator,
+            (imag * other.real - real * other.imag) / denominator
         );
     }
 
-    // Square root of complex number
+    /** Principal square root (the one with a real part that isn't negative). */
     public Phasor sqrt() {
-        double magnitude = Math.sqrt(this.getMagnitude());
-        double phase = this.getPhaseRad() / 2;
-        return new Phasor(
-            magnitude * Math.cos(phase),
-            magnitude * Math.sin(phase)
-        );
+        return fromMagnitudePhase(Math.sqrt(getMagnitude()), getPhaseRad() / 2);
     }
 
-    // Polar form constructor
-    public static Phasor fromMagnitudePhase(double magnitude, double phaseDeg) {
-        double phaseRad = Math.toRadians(phaseDeg);
-        return new Phasor(
-            magnitude * Math.cos(phaseRad),
-            magnitude * Math.sin(phaseRad)
-        );
-    }
-
-    public Phasor addPhase(double phaseRad) {
-        double currentPhase = this.getPhaseRad();
-        double newMagnitude = this.getMagnitude();
-        double newPhase = currentPhase + phaseRad;
-        return fromMagnitudePhase(newMagnitude, Math.toDegrees(newPhase));
-    }
-
-    // Getters
     public double getReal() { return real; }
     public double getImag() { return imag; }
     public double getMagnitude() { return Math.hypot(real, imag); }
     public double getPhaseRad() { return Math.atan2(imag, real); }
 
+    /** Polar form with the phase in degrees. Has no unit, because it is used for both E and H. */
     @Override
     public String toString() {
-        return String.format("%.3e V/m ∠ %.2f rad", 
-            this.getMagnitude(), 
-            this.getPhaseRad());
+        return String.format(Locale.US, "%.3e ∠ %7.2f°", getMagnitude(),
+            getMagnitude() == 0 ? 0 : Math.toDegrees(getPhaseRad()));
     }
-
-    public Phasor reciprocal() {
-        double denom = real*real + imag*imag;
-        return new Phasor(real/denom, -imag/denom);
-    }   
 }

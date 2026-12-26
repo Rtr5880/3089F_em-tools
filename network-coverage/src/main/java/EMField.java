@@ -1,27 +1,25 @@
+/** The E-field (V/m) and H-field (A/m) at one point, as phasor vectors in global coordinates. */
 public class EMField {
-    private Phasor eField;
-    private Phasor hField;
+    public static final EMField ZERO = new EMField(ComplexVector.ZERO, ComplexVector.ZERO);
 
-    public EMField(Phasor eField, Phasor hField) {
+    private final ComplexVector eField;
+    private final ComplexVector hField;
+
+    public EMField(ComplexVector eField, ComplexVector hField) {
         this.eField = eField;
         this.hField = hField;
     }
 
-    public Phasor getEField() { return eField; }
-    public Phasor getHField() { return hField; }
+    public ComplexVector getEField() { return eField; }
+    public ComplexVector getHField() { return hField; }
 
-    // Add another EMField (phasor sum of E and H)
     public EMField add(EMField other) {
-        return new EMField(
-            this.eField.add(other.eField),
-            this.hField.add(other.hField)
-        );
+        return new EMField(eField.add(other.eField), hField.add(other.hField));
     }
 
     @Override
     public String toString() {
-        return String.format("[E: %s | H: %s]", 
-            eField.toString().replace("V/m", "A/m"), 
-            hField);
+        return "  E (V/m)  x: " + eField.x + "   y: " + eField.y + "   z: " + eField.z + "\n"
+            + "  H (A/m)  x: " + hField.x + "   y: " + hField.y + "   z: " + hField.z;
     }
 }

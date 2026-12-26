@@ -1,133 +1,85 @@
-import java.io.BufferedReader;
-import java.io.FileReader;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
+/**
+ * Reads antenna pattern (.nri) and geometry (.geo) files.
+ * Both have "name = value" lines, then two columns of numbers. Anything after a % is a comment.
+ */
 public class FileReaderUtils {
 
-        public static RadiationPattern readRadiationPattern(String filename) {
+    private interface PointHandler { void add(double first, double second); }
+
+    public static RadiationPattern readRadiationPattern(String filename) throws IOException {
         RadiationPattern pattern = new RadiationPattern();
-        boolean isVPol = true; // Default to V-pol for legacy files
-
-        try (BufferedReader br = new BufferedReader(new FileReader(filename))) {
-            String line;
-            boolean headerRead = false;
-            boolean dataHeaderSkipped = false;
-
-            while ((line = br.readLine()) != null) {
-                line = line.trim();
-
-                if (line.isEmpty() || line.startsWith("%")) continue;
-
-                if (!headerRead) {
-                    if (line.startsWith("f")) {
-                        pattern.setFrequency(Double.parseDouble(line.split("=")[1].trim()));
-                    } else if (line.startsWith("directivity")) {
-                        pattern.setDirectivity(Double.parseDouble(line.split("=")[1].trim()));
-                        headerRead = true;
-                    }
-                } else {
-                    if (!dataHeaderSkipped && line.equalsIgnoreCase("theta, F")) {
-                        dataHeaderSkipped = true;
-                        continue;
-                    }
-
-                    String[] parts = line.split("\\s*,\\s*");
-                    if (parts.length == 2) {
-                        double theta = Double.parseDouble(parts[0]);
-                        double F = Double.parseDouble(parts[1]);
-                        
-                        // Add to both polarizations (assuming single-pol data in file)
-                        pattern.addDataPoint(theta, F, true);  // V-pol
-                        pattern.addDataPoint(theta, F, false); // H-pol (same as V-pol)
-                    }
-                }
+        Map<String, Double> values = read(filename, (theta, f) -> {
+            if (f < 0 || f > 1.001) {
+                throw new IllegalArgumentException("F must be between 0 and 1. Is the pattern normalised and not in dB?");
             }
-        } catch (IOException | NumberFormatException e) {
-            e.printStackTrace();
-        }
+            pattern.addDataPoint(theta, f);
+        });
+        if (pattern.getTheta().size() < 2) throw new IOException("The antenna file needs at least two pattern points.");
+        pattern.setFrequency(required(values, "f"));
+        pattern.setDirectivity(required(values, "directivity"));
         return pattern;
-    
     }
 
-    public static Geometry readGeometry(String filename) {
+    public static Geometry readGeometry(String filename) throws IOException {
         Geometry geometry = new Geometry();
+        Map<String, Double> values = read(filename, geometry::addPoint);
+        if (geometry.getXList().size() < 2) throw new IOException("The geometry file needs at least two ground points.");
+        geometry.setAntennaPosition(required(values, "antenna_x"), values.getOrDefault("antenna_y", 0.0),
+            required(values, "antenna_z"));
+        geometry.setSoilProperties(required(values, "soil_sigma"), required(values, "soil_epsilon_r"),
+            required(values, "soil_mu_r"));
+        return geometry;
+    }
 
-        try (BufferedReader br = new BufferedReader(new FileReader(filename))) {
-            String line;
-            boolean headerRead = false;
-            boolean dataHeaderSkipped = false; // Flag to skip "x, z" line
+    private static double required(Map<String, Double> values, String name) throws IOException {
+        Double value = values.get(name);
+        if (value == null) throw new IOException("The file has no \"" + name + "\" value.");
+        return value;
+    }
 
-            while ((line = br.readLine()) != null) {
-                line = line.trim();
+    private static Map<String, Double> read(String filename, PointHandler points) throws IOException {
+        Map<String, Double> values = new HashMap<>();
+        if (!Files.isRegularFile(Path.of(filename))) throw new IOException("Can't find the file " + filename);
+        // ISO-8859-1 never fails on unusual characters in comments
+        List<String> lines = Files.readAllLines(Path.of(filename), StandardCharsets.ISO_8859_1);
+        boolean dataStarted = false;
 
-                if (line.isEmpty() || line.startsWith("%")) {
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i).split("%", 2)[0].trim();
+            if (line.isEmpty()) continue;
+            try {
+                if (line.contains("=")) {
+                    String[] parts = line.split("=", 2);
+                    values.put(parts[0].trim().toLowerCase(Locale.ROOT), Double.parseDouble(parts[1].trim()));
                     continue;
                 }
-
-                if (!headerRead) {
-                    if (line.startsWith("Antenna_x")) {
-                        String[] parts = line.split("=");
-                        double x = Double.parseDouble(parts[1].trim());
-                        geometry.setAntennaPosition(x, geometry.getAntennaY(), geometry.getAntennaZ());
-                    } else if (line.startsWith("Antenna_y")) {
-                        String[] parts = line.split("=");
-                        double y = Double.parseDouble(parts[1].trim());
-                        geometry.setAntennaPosition(geometry.getAntennaX(), y, geometry.getAntennaZ());
-                    } else if (line.startsWith("Antenna_z")) {
-                        String[] parts = line.split("=");
-                        double z = Double.parseDouble(parts[1].trim());
-                        geometry.setAntennaPosition(geometry.getAntennaX(), geometry.getAntennaY(), z);
-                    } else if (line.startsWith("soil_sigma")) {
-                        String[] parts = line.split("=");
-                        geometry.setSoilProperties(
-                            Double.parseDouble(parts[1].trim()),
-                            geometry.getSoilEpsilonR(),
-                            geometry.getSoilMuR()
-                        );
-                    } else if (line.startsWith("soil_epsilon_r")) {
-                        String[] parts = line.split("=");
-                        geometry.setSoilProperties(
-                            geometry.getSoilSigma(),
-                            Double.parseDouble(parts[1].trim()),
-                            geometry.getSoilMuR()
-                        );
-                    } else if (line.startsWith("soil_mu_r")) {
-                        String[] parts = line.split("=");
-                        geometry.setSoilProperties(
-                            geometry.getSoilSigma(),
-                            geometry.getSoilEpsilonR(),
-                            Double.parseDouble(parts[1].trim())
-                        );
-                        headerRead = true;
-                    }
-                } else {
-                    // Skip the "x, z" header line
-                    if (!dataHeaderSkipped) {
-                        if (line.equalsIgnoreCase("x, z")) {
-                            dataHeaderSkipped = true;
-                            continue;
-                        }
-                    }
-
-                    // Parse data points
-                    String[] parts = line.split("\\s*,\\s*"); // Handles spaces around commas
-                    if (parts.length == 2) {
-                        try {
-                            double x = Double.parseDouble(parts[0].trim());
-                            double z = Double.parseDouble(parts[1].trim());
-                            geometry.addPoint(x, z);
-                        } catch (NumberFormatException e) {
-                            System.err.println("Error parsing line: " + line);
-                            throw e;
-                        }
-                    }
-                }
+                String[] parts = line.split("[,;\\s]+");
+                if (!dataStarted && !isNumber(parts[0])) continue; // Column headings, such as "theta, F"
+                dataStarted = true;
+                if (parts.length != 2) throw new IllegalArgumentException("Expected two numbers.");
+                points.add(Double.parseDouble(parts[0]), Double.parseDouble(parts[1]));
+            } catch (IllegalArgumentException e) {
+                throw new IOException("Problem on line " + (i + 1) + ", \"" + line + "\": " + e.getMessage());
             }
-
-        } catch (IOException e) {
-            e.printStackTrace();
         }
+        return values;
+    }
 
-        return geometry;
+    private static boolean isNumber(String text) {
+        try {
+            Double.parseDouble(text);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 }

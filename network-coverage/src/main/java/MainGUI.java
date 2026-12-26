@@ -1,298 +1,192 @@
+import org.jfree.chart.ChartPanel;
 import javax.swing.*;
-import javax.swing.border.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.border.TitledBorder;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
-import java.awt.event.*;
 import java.io.File;
-import java.util.ArrayList;
-import java.util.List;
+import java.io.IOException;
 
+/** Main window of the network coverage calculator. */
 public class MainGUI extends JFrame {
     private RadiationPattern pattern;
     private Geometry geometry;
-    
-    private JTextField nriFileField;
-    private JTextField geoFileField;
-    private JTextField txPowerVField;
-    private JTextField txPowerHField;
-    private JTextField phaseShiftField;
-    private JTextField rxXField;
-    private JTextField rxZField;
-    private JTextField maxBouncesField;
-    private JTextArea outputArea;
-    
+
+    private final JTextField nriFileField = new JTextField();
+    private final JTextField geoFileField = new JTextField();
+    private final JComboBox<RadiationPattern.AngleReference> angleSelector =
+        new JComboBox<>(RadiationPattern.AngleReference.values());
+    private final JTextField txPowerVField = new JTextField("10");
+    private final JTextField txPowerHField = new JTextField("10");
+    private final JTextField phaseShiftField = new JTextField("0");
+    private final JTextField frequencyField = new JTextField();
+    private final JTextField rxXField = new JTextField();
+    private final JTextField rxZField = new JTextField();
+    private final JComboBox<Integer> maxBouncesSelector = new JComboBox<>(new Integer[] {1, 2, 3});
+    private final JTextArea outputArea = new JTextArea();
+    private final ChartPanel patternPanel = new ChartPanel(null);
+    private final ChartPanel groundPanel = new ChartPanel(null);
+    private final ChartPanel timePanel = new ChartPanel(null);
+    private final JTabbedPane tabs = new JTabbedPane();
+
     public MainGUI() {
         setTitle("Network Coverage Calculator");
-        setSize(800, 700);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setLocationRelativeTo(null);
-        
-        initComponents();
-    }
-    
-    private void initComponents() {
-        // Create main container
-        JPanel mainPanel = new JPanel(new BorderLayout(10, 10));
-        mainPanel.setBorder(new EmptyBorder(10, 10, 10, 10));
-        
-        // Create top panel for file selection
-        JPanel filePanel = createFilePanel();
-        
-        // Create center panel for inputs
-        JPanel inputPanel = createInputPanel();
-        
-        // Create bottom panel for output
-        JPanel outputPanel = createOutputPanel();
-        
-        // Create button panel
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 10));
-        JButton calculateButton = new JButton("Calculate Fields");
-        calculateButton.addActionListener(e -> calculateFields());
-        calculateButton.setFont(new Font("Arial", Font.BOLD, 14));
-        calculateButton.setPreferredSize(new Dimension(200, 40));
-        buttonPanel.add(calculateButton);
-        
-        // Add components to main panel
-        mainPanel.add(filePanel, BorderLayout.NORTH);
-        mainPanel.add(inputPanel, BorderLayout.CENTER);
-        mainPanel.add(buttonPanel, BorderLayout.SOUTH);
-        
-        // Create tabbed pane
-        JTabbedPane tabbedPane = new JTabbedPane();
-        tabbedPane.addTab("Input Parameters", mainPanel);
-        tabbedPane.addTab("Output Results", outputPanel);
-        
-        add(tabbedPane);
-    }
-    
-    private JPanel createFilePanel() {
-        JPanel panel = new JPanel(new GridLayout(0, 2, 10, 10));
-        panel.setBorder(new TitledBorder("File Selection"));
-        
-        // Antenna Pattern File
-        JLabel nriLabel = new JLabel("Antenna Pattern File:");
-        nriFileField = new JTextField();
-        nriFileField.setEditable(false);
-        JButton nriBrowseButton = new JButton("Browse");
-        nriBrowseButton.addActionListener(e -> {
-            JFileChooser fc = new JFileChooser();
-            fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("NRI Files", "nri"));
-            int returnVal = fc.showOpenDialog(this);
-            if (returnVal == JFileChooser.APPROVE_OPTION) {
-                File file = fc.getSelectedFile();
-                nriFileField.setText(file.getAbsolutePath());
-                pattern = FileReaderUtils.readRadiationPattern(file.getAbsolutePath());
-                if (pattern != null) {
-                    appendOutput("Loaded antenna pattern file: " + file.getName());
-                    appendOutput("Frequency: " + pattern.getFrequency()/1e9 + " GHz");
-                    appendOutput("Directivity: " + pattern.getDirectivity());
-                }
-            }
-        });
-        
-        // Geometry File
-        JLabel geoLabel = new JLabel("Geometry File:");
-        geoFileField = new JTextField();
-        geoFileField.setEditable(false);
-        JButton geoBrowseButton = new JButton("Browse");
-        geoBrowseButton.addActionListener(e -> {
-            JFileChooser fc = new JFileChooser();
-            fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("GEO Files", "geo"));
-            int returnVal = fc.showOpenDialog(this);
-            if (returnVal == JFileChooser.APPROVE_OPTION) {
-                File file = fc.getSelectedFile();
-                geoFileField.setText(file.getAbsolutePath());
-                geometry = FileReaderUtils.readGeometry(file.getAbsolutePath());
-                if (geometry != null) {
-                    appendOutput("Loaded geometry file: " + file.getName());
-                    appendOutput("Antenna Position: (" + geometry.getAntennaX() + 
-                               ", " + geometry.getAntennaZ() + ")");
-                    appendOutput("Soil Properties: σ=" + geometry.getSoilSigma() + 
-                               ", ε_r=" + geometry.getSoilEpsilonR() + 
-                               ", μ_r=" + geometry.getSoilMuR());
-                }
-            }
-        });
-        
-        // Add components to panel
-        panel.add(nriLabel);
-        panel.add(createFilePanelRow(nriFileField, nriBrowseButton));
-        panel.add(geoLabel);
-        panel.add(createFilePanelRow(geoFileField, geoBrowseButton));
-        
-        return panel;
-    }
-    
-    private JPanel createFilePanelRow(JTextField field, JButton button) {
-        JPanel rowPanel = new JPanel(new BorderLayout(5, 5));
-        rowPanel.add(field, BorderLayout.CENTER);
-        rowPanel.add(button, BorderLayout.EAST);
-        return rowPanel;
-    }
-    
-    private JPanel createInputPanel() {
-        JPanel panel = new JPanel(new GridLayout(0, 2, 10, 10));
-        panel.setBorder(new TitledBorder("Input Parameters"));
-        
-        // Transmit Power
-        panel.add(new JLabel("V Pol Power (W):"));
-        txPowerVField = new JTextField("");
-        panel.add(txPowerVField);
-        
-        panel.add(new JLabel("H Pol Power (W):"));
-        txPowerHField = new JTextField("");
-        panel.add(txPowerHField);
-        
-        // Phase Shift
-        panel.add(new JLabel("H Pol Phase Shift (degrees):"));
-        phaseShiftField = new JTextField("");
-        panel.add(phaseShiftField);
-        
-        // Receiver Coordinates
-        panel.add(new JLabel("Receiver X (m):"));
-        rxXField = new JTextField("");
-        panel.add(rxXField);
-        
-        panel.add(new JLabel("Receiver Z (m):"));
-        rxZField = new JTextField("");
-        panel.add(rxZField);
-        
-        // Max Bounces
-        panel.add(new JLabel("Max Bounces:"));
-        maxBouncesField = new JTextField("");
-        panel.add(maxBouncesField);
-        
-        return panel;
-    }
-    
-    private JPanel createOutputPanel() {
-        JPanel panel = new JPanel(new BorderLayout());
-        panel.setBorder(new EmptyBorder(10, 10, 10, 10));
-        
-        outputArea = new JTextArea();
+
+        JPanel left = new JPanel(new BorderLayout(10, 10));
+        left.add(createFilePanel(), BorderLayout.NORTH);
+        JPanel inputs = new JPanel(new BorderLayout(10, 10));
+        inputs.add(createInputPanel(), BorderLayout.NORTH);
+        left.add(inputs, BorderLayout.CENTER);
+        left.setPreferredSize(new Dimension(400, 0));
+
         outputArea.setEditable(false);
         outputArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
-        
-        JScrollPane scrollPane = new JScrollPane(outputArea);
-        scrollPane.setBorder(new TitledBorder("Calculation Results"));
-        
-        panel.add(scrollPane, BorderLayout.CENTER);
-        
+        outputArea.setMargin(new Insets(8, 8, 8, 8));
+        outputArea.setText("Choose an antenna file and a geometry file, then enter the receiver position.");
+        tabs.addTab("Results", new JScrollPane(outputArea));
+        tabs.addTab("Ground and paths", groundPanel);
+        tabs.addTab("Time domain", timePanel);
+        tabs.addTab("Antenna pattern", patternPanel);
+
+        JPanel main = new JPanel(new BorderLayout(12, 12));
+        main.setBorder(new EmptyBorder(12, 12, 12, 12));
+        main.add(left, BorderLayout.WEST);
+        main.add(tabs, BorderLayout.CENTER);
+        setContentPane(main);
+        setSize(1240, 720);
+        setLocationRelativeTo(null);
+    }
+
+    private JPanel createFilePanel() {
+        JPanel panel = new JPanel(new GridLayout(0, 1, 6, 6));
+        panel.setBorder(new TitledBorder("Files"));
+        panel.add(createFileRow("Antenna pattern (.nri):", nriFileField, "nri", this::loadPattern));
+        panel.add(createFileRow("Geometry (.geo):", geoFileField, "geo", this::loadGeometry));
+        JPanel angleRow = new JPanel(new GridLayout(1, 2, 8, 8));
+        angleRow.add(new JLabel("Pattern angle starts at:"));
+        angleRow.add(angleSelector);
+        angleSelector.addActionListener(e -> updatePattern());
+        panel.add(angleRow);
         return panel;
     }
-    
-    private void appendOutput(String text) {
-        outputArea.append(text + "\n");
-    }
-    
-    private void calculateFields() {
-        // Validate inputs
-        if (pattern == null || geometry == null) {
-            appendOutput("Error: Please load both antenna pattern and geometry files first.");
-            return;
-        }
-        
-        try {
-            // Get user inputs
-            double txPowerV = Double.parseDouble(txPowerVField.getText());
-            double txPowerH = Double.parseDouble(txPowerHField.getText());
-            double phaseShift = Double.parseDouble(phaseShiftField.getText());
-            double rxX = Double.parseDouble(rxXField.getText());
-            double rxZ = Double.parseDouble(rxZField.getText());
-            int maxBounces = Integer.parseInt(maxBouncesField.getText());
-            
-            // Find reflection points
-            List<ReflectionPoint> reflectionPoints = geometry.findAllReflectionPoints(
-                geometry.getAntennaX(),
-                -geometry.getAntennaZ(),  // image transmitter Z
-                rxX,
-                rxZ,
-                maxBounces
-            );
-            
-            // Convert to PlotUtils multi-bounce path format
-            List<List<double[]>> reflPathsList = new ArrayList<>();
-            for (ReflectionPoint rp : reflectionPoints) {
-                List<double[]> path = new ArrayList<>();
-                path.add(new double[]{rp.getFirstX(), rp.getFirstZ()});
-                if (rp.getIntermediatePoints() != null) {
-                    for (double[] inter : rp.getIntermediatePoints()) {
-                        path.add(inter);
-                    }
-                }
-                path.add(new double[]{rp.getLastX(), rp.getLastZ()});
-                reflPathsList.add(path);
-            }
-            
-            // Calculate all field components
-            List<EMField> allFields = EMFieldCalculator.calculateAllFieldComponents(
-                txPowerV,
-                txPowerH,
-                phaseShift,
-                pattern,
-                geometry,
-                geometry.getAntennaX(),
-                geometry.getAntennaZ(),
-                rxX,
-                rxZ,
-                maxBounces
-            );
-            
-            // Display results
-            appendOutput("\n=== Field Components ===");
-            String[] labels = {
-                "Direct V-pol", "Direct H-pol",
-                "Total Reflected V-pol", "Total Reflected H-pol"
-            };
-            for (int i = 0; i < allFields.size(); i++) {
-                EMField field = allFields.get(i);
-                appendOutput(String.format("%s E: %s | H: %s",
-                    labels[i],
-                    field.getEField().toString(),
-                    field.getHField().toString()));
-            }
-            
-            // Calculate and display total field
-            EMField total = EMFieldCalculator.calculateTotalField(allFields);
-            appendOutput("\n=== Total Field ===");
-            appendOutput("E: " + total.getEField().toString());
-            appendOutput("H: " + total.getHField().toString());
-            
-            // Time-domain expression
-            appendOutput("\n=== Time-Domain ===");
-            String timeExpr = EMFieldCalculator.phasorToTimeDomain(
-                total.getEField(),
-                pattern.getFrequency()
-            );
-            appendOutput("E(t): " + timeExpr);
-            
-            // Show visualizations
-            PlotUtils.plotAntennaPattern(pattern);
-            PlotUtils.plotGroundProfileWithPaths(
-                geometry,
-                geometry.getAntennaX(), geometry.getAntennaZ(),
-                rxX, rxZ,
-                reflPathsList
-            );
-            
-        } catch (NumberFormatException e) {
-            appendOutput("Error: Please enter valid numbers for all input fields.");
-        } catch (Exception e) {
-            appendOutput("Error during calculation: " + e.getMessage());
-            e.printStackTrace();
-        }
-    }
-    
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> {
-            try {
-                // Set system look and feel
-                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-            
-            MainGUI gui = new MainGUI();
-            gui.setVisible(true);
+
+    private interface FileLoader { void load(File file); }
+
+    private JPanel createFileRow(String text, JTextField field, String extension, FileLoader loader) {
+        field.setEditable(false);
+        JButton browse = new JButton("Browse");
+        browse.addActionListener(e -> {
+            JFileChooser chooser = new JFileChooser(lastFolder());
+            chooser.setFileFilter(new FileNameExtensionFilter("." + extension + " files", extension));
+            if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) loader.load(chooser.getSelectedFile());
         });
+        JPanel row = new JPanel(new BorderLayout(6, 2));
+        row.add(new JLabel(text), BorderLayout.NORTH);
+        row.add(field, BorderLayout.CENTER);
+        row.add(browse, BorderLayout.EAST);
+        return row;
+    }
+
+    private File lastFolder() {
+        for (JTextField field : new JTextField[] {geoFileField, nriFileField}) {
+            if (!field.getText().isEmpty()) return new File(field.getText()).getParentFile();
+        }
+        File examples = new File("examples");
+        return examples.isDirectory() ? examples : new File(".");
+    }
+
+    private JPanel createInputPanel() {
+        JPanel panel = new JPanel(new GridLayout(0, 2, 8, 8));
+        panel.setBorder(new TitledBorder("Inputs"));
+        addRow(panel, "V pol power (W):", txPowerVField);
+        addRow(panel, "H pol power (W):", txPowerHField);
+        addRow(panel, "H pol phase shift (degrees):", phaseShiftField);
+        addRow(panel, "Frequency (MHz):", frequencyField);
+        addRow(panel, "Receiver x (m):", rxXField);
+        addRow(panel, "Receiver z (m):", rxZField);
+        addRow(panel, "Maximum reflections per path:", maxBouncesSelector);
+        JButton calculate = new JButton("Calculate fields");
+        calculate.addActionListener(e -> calculateFields());
+        panel.add(new JLabel());
+        panel.add(calculate);
+        return panel;
+    }
+
+    private static void addRow(JPanel panel, String text, JComponent input) {
+        panel.add(new JLabel(text));
+        panel.add(input);
+    }
+
+    void loadPattern(File file) {
+        try {
+            pattern = FileReaderUtils.readRadiationPattern(file.getPath());
+            nriFileField.setText(file.getPath());
+            frequencyField.setText(String.valueOf(pattern.getFrequency() / 1e6));
+            updatePattern();
+            outputArea.setText("Loaded " + file.getName() + "\n  Frequency: " + pattern.getFrequency() / 1e6
+                + " MHz\n  Directivity: " + pattern.getDirectivity());
+        } catch (IOException e) {
+            showError(e);
+        }
+    }
+
+    void loadGeometry(File file) {
+        try {
+            geometry = FileReaderUtils.readGeometry(file.getPath());
+            geoFileField.setText(file.getPath());
+            groundPanel.setChart(PlotUtils.groundAndPaths(geometry, null));
+            outputArea.setText("Loaded " + file.getName()
+                + "\n  Antenna: x = " + geometry.getAntennaX() + " m, z = " + geometry.getAntennaZ() + " m"
+                + "\n  Soil: σ = " + geometry.getSoilSigma() + " S/m, εr = " + geometry.getSoilEpsilonR()
+                + ", μr = " + geometry.getSoilMuR());
+        } catch (IOException e) {
+            showError(e);
+        }
+    }
+
+    private void updatePattern() {
+        if (pattern == null) return;
+        pattern.setAngleReference((RadiationPattern.AngleReference) angleSelector.getSelectedItem());
+        patternPanel.setChart(PlotUtils.antennaPattern(pattern));
+    }
+
+    private void calculateFields() {
+        try {
+            if (pattern == null || geometry == null) {
+                throw new IllegalArgumentException("Choose an antenna file and a geometry file first.");
+            }
+            SimulationParameters parameters = new SimulationParameters(
+                number(txPowerVField, "the V pol power"), number(txPowerHField, "the H pol power"),
+                number(phaseShiftField, "the phase shift"), number(frequencyField, "the frequency") * 1e6,
+                number(rxXField, "receiver x"), number(rxZField, "receiver z"),
+                (Integer) maxBouncesSelector.getSelectedItem());
+            FieldResults results = EMFieldCalculator.calculate(parameters, pattern, geometry);
+            outputArea.setText(results.toReport());
+            outputArea.setCaretPosition(0);
+            groundPanel.setChart(PlotUtils.groundAndPaths(geometry, results));
+            timePanel.setChart(PlotUtils.timeDomain(results));
+        } catch (IllegalArgumentException e) {
+            showError(e);
+        }
+    }
+
+    private void showError(Exception e) {
+        outputArea.setText("Error: " + e.getMessage());
+        tabs.setSelectedIndex(0);
+    }
+
+    private static double number(JTextField field, String name) {
+        try {
+            double value = Double.parseDouble(field.getText().trim());
+            if (Double.isNaN(value) || Double.isInfinite(value)) throw new NumberFormatException();
+            return value;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Enter a number for " + name + ".");
+        }
+    }
+
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> new MainGUI().setVisible(true));
     }
 }
