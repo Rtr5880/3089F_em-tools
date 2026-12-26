@@ -1,70 +1,57 @@
+import org.apache.commons.math3.complex.Complex;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import org.apache.commons.math3.complex.Complex;
+import java.util.Locale;
 
+/** Does the calculation when the button is pressed. */
 public class TransmissionLineListener implements ActionListener {
-    private TransmissionLineGUI gui;
-    private TxLineCalculator txLine;
+    private final TransmissionLineGUI gui;
 
     public TransmissionLineListener(TransmissionLineGUI gui) {
         this.gui = gui;
-        this.gui.getCalculateBasicButton().addActionListener(this);
-        this.gui.getCalculateLoadButton().addActionListener(this);
     }
 
     @Override
-    public void actionPerformed(ActionEvent e) {
+    public void actionPerformed(ActionEvent event) {
         try {
-            String actionCommand = e.getActionCommand();
-            
-            String selectedLine = gui.getSelectedLineType();
-            double mu_c = 4 * Math.PI * 1e-7;
-            double sigma_c = gui.getSigmaC();
-            double frequency = gui.getFrequency();
-            double mu = 4 * Math.PI * 1e-7;
-            double epsilon_r = gui.getEpsilonR();
-            double sigma = gui.getSigma();
-            double dim1 = gui.getDim1();
-            double dim2 = gui.getDim2();
-
-            if (selectedLine.equals("Coaxial")) {
-                txLine = new Coaxial(mu_c, sigma_c, frequency, mu, epsilon_r, sigma, dim1, dim2);
-            } else if (selectedLine.equals("TwoWire")) {
-                txLine = new TwoWire(mu_c, sigma_c, frequency, mu, epsilon_r, sigma, dim1, dim2);
-            } else {
-                txLine = new ParallelPlate(mu_c, sigma_c, frequency, mu, epsilon_r, sigma, dim1, dim2);
-            }
-
-            if (actionCommand.equals("Calculate Basic Parameters")) {
-                String results = "R' = " + txLine.getResistancePerUnitLength() + " Ω/m\n"
-                               + "L' = " + txLine.getInductancePerUnitLength() + " H/m\n"
-                               + "G' = " + txLine.getConductancePerUnitLength() + " S/m\n"
-                               + "C' = " + txLine.getCapacitancePerUnitLength() + " F/m\n\n"
-                               + "(Propagation Constant) = " + formatComplex(txLine.getPropagationConstant()) + "\n"
-                               + "Z₀ (Characteristic Impedance) = " + formatComplex(txLine.getCharacteristicImpedance()) + "\n"
-                               + "vₚ (Phase Velocity) = " + txLine.getPhaseVelocity() + " m/s\n"
-                               + "λ (Wavelength) = " + txLine.getWavelength() + " m";
-                gui.setBasicResults(results);
-            } else if (actionCommand.equals("Calculate Load Parameters")) {
-                Complex ZL = new Complex(gui.getZLReal(), gui.getZLImag());
-                double d = gui.getD();
-
-                String loadResults = "Γ (Reflection Coefficient) = " + formatComplex(txLine.getReflectionCoefficient(ZL)) + "\n"
-                                   + "VSWR = " + txLine.getVSWR(ZL) + "\n"
-                                   + "Z_in (Wave Impedance at d=" + d + " m) = " + formatComplex(txLine.getWaveImpedance(ZL, d));
-                gui.setLoadResults(loadResults);
-            }
-
-        } catch (Exception ex) {
-            gui.setBasicResults("Error: Invalid input. Please enter valid numbers.");
-            gui.setLoadResults("Error: Invalid input for ZL or d.");
+            TxLineCalculator line = gui.getLineType().create(gui.getMaterials(), gui.getFirstSize(), gui.getSecondSize());
+            Load load = gui.getLoad();
+            double f = gui.getFrequency(), length = gui.getLineLength();
+            gui.showResults(describe(line, load, length, f), line, load, length, f);
+        } catch (IllegalArgumentException e) {
+            gui.showError(e.getMessage());
         }
     }
 
-    private String formatComplex(Complex c) {
-        if (Double.isNaN(c.getReal()) || Double.isNaN(c.getImaginary())) {
-            return "NaN";
+    static String describe(TxLineCalculator line, Load load, double length, double f) {
+        Complex gamma = line.getPropagationConstant(f);
+        double vswr = line.getVSWR(load, f);
+        StringBuilder out = new StringBuilder("LINE PARAMETERS\n");
+        row(out, "R'", Format.si(line.getResistancePerUnitLength(f), "Ω/m"));
+        row(out, "L'", Format.si(line.getInductancePerUnitLength(), "H/m"));
+        row(out, "G'", Format.si(line.getConductancePerUnitLength(), "S/m"));
+        row(out, "C'", Format.si(line.getCapacitancePerUnitLength(), "F/m"));
+        if (line instanceof Microstrip) {
+            row(out, "Effective εr", String.format(Locale.US, "%.4f", ((Microstrip) line).getEffectivePermittivity()));
         }
-        return String.format("%.6f + j%.6f", c.getReal(), c.getImaginary());
+        out.append("\nLINE PROPERTIES\n");
+        row(out, "Propagation constant γ", String.format(Locale.US, "%.5g + j%.5g /m", gamma.getReal(), gamma.getImaginary()));
+        row(out, "Attenuation", String.format(Locale.US, "%.4g dB/m", 20 / Math.log(10) * gamma.getReal()));
+        row(out, "Characteristic impedance Z0", Format.complex(line.getCharacteristicImpedance(f), "Ω"));
+        row(out, "Phase velocity up", String.format(Locale.US, "%.4e m/s (%.1f%% of light)", line.getPhaseVelocity(f),
+            100 * line.getPhaseVelocity(f) / TxLineCalculator.SPEED_OF_LIGHT));
+        row(out, "Wavelength λ", Format.si(line.getWavelength(f), "m"));
+
+        out.append("\nLINE WITH LOAD\n");
+        row(out, "Load impedance ZL", load.isOpen() ? "∞ (open circuit)" : Format.complex(load.impedanceAt(f), "Ω"));
+        row(out, "Reflection coefficient Γ", Format.complex(line.getReflectionCoefficient(load, f), ""));
+        row(out, "VSWR", Double.isInfinite(vswr) ? "∞ (everything is reflected)" : String.format(Locale.US, "%.4f", vswr));
+        row(out, "Line length", String.format(Locale.US, "%s (%.4f λ)", Format.si(length, "m"), length / line.getWavelength(f)));
+        row(out, "Input impedance Zin", Format.complex(line.getInputImpedance(load, length, f), "Ω"));
+        return out.toString();
+    }
+
+    private static void row(StringBuilder out, String name, String value) {
+        out.append(String.format("  %-28s %s%n", name, value));
     }
 }

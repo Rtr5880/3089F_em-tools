@@ -1,151 +1,110 @@
 import org.apache.commons.math3.complex.Complex;
 
+/**
+ * A transmission line described by the lumped element model (Ulaby chapter 2).
+ * Each type of line supplies R', L', G' and C'. Everything else follows from those four.
+ */
 public abstract class TxLineCalculator {
-    // Private material properties (user-input values)
-    private double mu_c;       // Permeability of the conductor (H/m) → μ_c
-    private double sigma_c;    // Conductivity of the conductor (S/m) → σ_c
-    private double f;          // Operating frequency (Hz) → f
-    private double mu;         // Permeability of the insulating material (H/m) → μ
-    private double epsilon_r;  // Relative permittivity (dimensionless) → ε_r
-    private double epsilon;    // Absolute permittivity (F/m) → ε
-    private double sigma;      // Conductivity of the insulating material (S/m) → σ
+    public static final double SPEED_OF_LIGHT = 299792458.0;                          // m/s
+    public static final double MU_0 = 4e-7 * Math.PI;                                 // H/m
+    public static final double EPSILON_0 = 1 / (MU_0 * SPEED_OF_LIGHT * SPEED_OF_LIGHT); // F/m
 
-    // Constants for free space
-    private static final double EPSILON_0 = 8.854e-12;  
-    private static final double MU_0 = 4 * Math.PI * 1e-7;  
+    private final Materials materials;
 
-    // Constructor (Now takes ε_r and computes ε)
-    public TxLineCalculator(double mu_c, double sigma_c, double f, double mu, double epsilon_r, double sigma) {
-        this.mu_c = mu_c;
-        this.sigma_c = sigma_c;
-        this.f = f;
-        this.mu = mu;
-        this.epsilon_r = epsilon_r;
-        this.epsilon = epsilon_r * EPSILON_0; // Compute absolute permittivity
-        this.sigma = sigma;
+    protected TxLineCalculator(Materials materials) {
+        this.materials = materials;
     }
 
-    // Getters for variables
-    public double getMuC() { return mu_c; }  
-    public double getSigmaC() { return sigma_c; }
-    public double getFrequency() { return f; }
-    public double getMu() { return mu; }  
-    public double getSigma() { return sigma; }  
-    public double getEpsilonR() { return epsilon_r; } // Return relative permittivity
-    public double getEpsilon() { return epsilon; }  // Now computed automatically
-
-    // Getters for constants
-    public double getEpsilon0() { return EPSILON_0; }  
-    public double getMu0() { return MU_0; }  
-
-    // Compute Surface Resistance Rs = sqrt(pi * f * mu_c / sigma_c)
-    public double getRs() {
-        return Math.sqrt((Math.PI * f * mu_c) / sigma_c);
+    protected static void requirePositive(double value, String name) {
+        if (!(value > 0)) throw new IllegalArgumentException("The " + name + " must be greater than 0.");
     }
 
-    // Abstract methods for subclasses
-    public abstract double getResistancePerUnitLength();  
-    public abstract double getInductancePerUnitLength();  
-    public abstract double getConductancePerUnitLength();  
-    public abstract double getCapacitancePerUnitLength();  
+    public Materials getMaterials() { return materials; }
+    protected double getMu() { return materials.muR * MU_0; }
+    protected double getEpsilon() { return materials.epsilonR * EPSILON_0; }
+    protected double getSigma() { return materials.sigma; }
 
-
-
-    // Compute Propagation Constant 
-    public Complex getPropagationConstant() {
-        double R = getResistancePerUnitLength();
-        double L = getInductancePerUnitLength();
-        double G = getConductancePerUnitLength();
-        double C = getCapacitancePerUnitLength();
-        double omega = 2 * Math.PI * f;
-
-        Complex RL = new Complex(R, omega * L);
-        Complex GC = new Complex(G, omega * C);
-
-        return RL.multiply(GC).sqrt();  
+    /** Surface resistance of the conductors: Rs = sqrt(π f μc / σc) */
+    public double getSurfaceResistance(double f) {
+        return Math.sqrt(Math.PI * f * MU_0 / materials.sigmaC);
     }
 
-    // Compute Characteristic Impedance Z_0
-    public Complex getCharacteristicImpedance() {
-        double R = getResistancePerUnitLength();
-        double L = getInductancePerUnitLength();
-        double G = getConductancePerUnitLength();
-        double C = getCapacitancePerUnitLength();
-        double omega = 2 * Math.PI * f;
+    public abstract double getResistancePerUnitLength(double f);  // R' (Ω/m)
+    public abstract double getInductancePerUnitLength();          // L' (H/m)
+    public abstract double getConductancePerUnitLength();         // G' (S/m)
+    public abstract double getCapacitancePerUnitLength();         // C' (F/m)
 
-        Complex numerator = new Complex(R, omega * L);
-        Complex denominator = new Complex(G, omega * C);
-
-        return numerator.divide(denominator).sqrt();
+    private Complex seriesImpedance(double f) {
+        return new Complex(getResistancePerUnitLength(f), 2 * Math.PI * f * getInductancePerUnitLength());
     }
 
-    // Compute Phase Velocity 
-    public double getPhaseVelocity() {
-        double beta = getPropagationConstant().getImaginary();  
-        return (2 * Math.PI * f) / beta;
+    private Complex shuntAdmittance(double f) {
+        return new Complex(getConductancePerUnitLength(), 2 * Math.PI * f * getCapacitancePerUnitLength());
     }
 
-    // Compute Wavelength 
-    public double getWavelength() {
-        double beta = getPropagationConstant().getImaginary();  
-        return 2 * Math.PI / beta;
+    /** γ = α + jβ = sqrt((R' + jωL')(G' + jωC')) */
+    public Complex getPropagationConstant(double f) {
+        return seriesImpedance(f).multiply(shuntAdmittance(f)).sqrt();
     }
 
-    // Compute Reflection Coefficient (Γ)
-    public Complex getReflectionCoefficient(Complex ZL) {
-        Complex Z0 = getCharacteristicImpedance(); // Characteristic impedance (complex)
-        return ZL.subtract(Z0).divide(ZL.add(Z0)); // Γ = (ZL - Z0) / (ZL + Z0)
+    /** Z0 = sqrt((R' + jωL') / (G' + jωC')) */
+    public Complex getCharacteristicImpedance(double f) {
+        return seriesImpedance(f).divide(shuntAdmittance(f)).sqrt();
     }
 
-    // Compute Voltage Standing Wave Ratio (VSWR)
-    public double getVSWR(Complex ZL) {
-        Complex gamma = getReflectionCoefficient(ZL);
-        double gammaMag = gamma.abs(); // |Γ|
-        return (1 + gammaMag) / (1 - gammaMag); // VSWR = (1 + |Γ|) / (1 - |Γ|)
+    /** up = ω / β */
+    public double getPhaseVelocity(double f) {
+        return 2 * Math.PI * f / getPropagationConstant(f).getImaginary();
     }
 
-    // Compute Wave Impedance (Z_in) at distance d which can be replaced with l
-    public Complex getWaveImpedance(Complex ZL, double d) {
-        Complex Z0 = getCharacteristicImpedance();
-        double beta = getPropagationConstant().getImaginary(); // β = Im(γ)
-        Complex jBetaD = new Complex(0, beta * d); // jβd
-        Complex tanBetaD = jBetaD.tan(); // tan(jβd)
-
-        return Z0.multiply(ZL.add(Z0.multiply(tanBetaD)))
-                 .divide(Z0.add(ZL.multiply(tanBetaD)));
+    /** λ = 2π / β */
+    public double getWavelength(double f) {
+        return 2 * Math.PI / getPropagationConstant(f).getImaginary();
     }
 
-        // Compute Wave Impedance for a Short-Circuited Line (Z_in = jZ0 tan(βd))
-    public Complex getWaveImpedanceShortCircuit(double d) {
-        Complex Z0 = getCharacteristicImpedance();
-        double beta = getPropagationConstant().getImaginary(); // β = Im(γ)
-        Complex jBetaD = new Complex(0, beta * d);
-        return Z0.multiply(jBetaD.tan()); // Z_in = jZ0 tan(βd)
+    /** Γ = (ZL - Z0) / (ZL + Z0), or 1 for an open circuit. */
+    public Complex getReflectionCoefficient(Load load, double f) {
+        if (load.isOpen()) return Complex.ONE;
+        Complex zl = load.impedanceAt(f), z0 = getCharacteristicImpedance(f);
+        return zl.subtract(z0).divide(zl.add(z0));
     }
 
-    // Compute Wave Impedance for an Open-Circuited Line (Z_in = -jZ0 cot(βd))
-    public Complex getWaveImpedanceOpenCircuit(double d) {
-        Complex Z0 = getCharacteristicImpedance();
-        double beta = getPropagationConstant().getImaginary();
-        Complex jBetaD = new Complex(0, beta * d);
-        return Z0.divide(jBetaD.tan()).multiply(-1); // Z_in = -jZ0 cot(βd)
+    /** VSWR = (1 + |Γ|) / (1 - |Γ|). Infinite when everything is reflected. */
+    public double getVSWR(Load load, double f) {
+        double magnitude = getReflectionCoefficient(load, f).abs();
+        return magnitude > 1 - 1e-9 ? Double.POSITIVE_INFINITY : (1 + magnitude) / (1 - magnitude);
     }
 
-    // Compute Reflection Coefficient for a Short Circuit (Γ = -1)
-    public Complex getReflectionCoefficientShortCircuit() {
-        return new Complex(-1, 0);
+    /**
+     * Input impedance of a line of the given length (m). This is the same as
+     * Z0 (ZL + Z0 tanh γl) / (Z0 + ZL tanh γl), written with Γ so that it also works for an open circuit.
+     * It includes losses. Returns infinity where the line looks like an open circuit.
+     */
+    public Complex getInputImpedance(Load load, double length, double f) {
+        Complex reflected = getReflectionCoefficient(load, f)
+            .multiply(getPropagationConstant(f).multiply(-2 * length).exp());
+        Complex denominator = Complex.ONE.subtract(reflected);
+        if (denominator.abs() < 1e-12) return Complex.INF;
+        return getCharacteristicImpedance(f).multiply(Complex.ONE.add(reflected)).divide(denominator);
     }
 
-    // Compute Reflection Coefficient for an Open Circuit (Γ = 1)
-    public Complex getReflectionCoefficientOpenCircuit() {
-        return new Complex(1, 0);
+    /** Forward voltage phasor at z (the load is at z = 0, the generator at z = -length), for a 1 V wave at the load. */
+    public Complex getForwardVoltage(double z, double f) {
+        return getPropagationConstant(f).multiply(-z).exp();
     }
 
-    // Compute VSWR for Short/Open Circuit (Always Infinity)
-    public double getVSWRShortOpen() {
-        return Double.POSITIVE_INFINITY;
+    /** Reflected voltage phasor at z. */
+    public Complex getReflectedVoltage(Load load, double z, double f) {
+        return getReflectionCoefficient(load, f).multiply(getPropagationConstant(f).multiply(z).exp());
     }
 
+    /** Total voltage phasor at z. */
+    public Complex getVoltage(Load load, double z, double f) {
+        return getForwardVoltage(z, f).add(getReflectedVoltage(load, z, f));
+    }
 
-
+    /** Total current phasor at z. The reflected current has the opposite sign to the reflected voltage. */
+    public Complex getCurrent(Load load, double z, double f) {
+        return getForwardVoltage(z, f).subtract(getReflectedVoltage(load, z, f)).divide(getCharacteristicImpedance(f));
+    }
 }
